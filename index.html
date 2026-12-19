@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Schedule">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>My Schedule</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#f2f4f8;--muted:#8b93a3;--accent:#4f8cff;--done:#2fbf71;--now:#f5b942;--danger:#e5534b}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+  body{padding-bottom:calc(env(safe-area-inset-bottom) + 90px)}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(14px + env(safe-area-inset-top)) 16px 10px;border-bottom:1px solid var(--line)}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  h1{font-size:22px;margin:0}
+  .sub{color:var(--muted);font-size:13px;margin-top:3px}
+  .icon{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;width:40px;height:36px;font-size:20px;line-height:1}
+  .days{display:flex;gap:6px;margin-top:12px}
+  .days button{flex:1;padding:8px 0;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:600}
+  .days button.sel{background:var(--accent);border-color:var(--accent);color:#fff}
+  .days button.today:not(.sel){color:var(--text);border-color:#3a4150}
+  .progress{height:6px;background:var(--line);border-radius:3px;margin-top:12px;overflow:hidden}
+  .progress div{height:100%;width:0;background:var(--done);transition:width .3s}
+  main{padding:12px}
+  .item{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:8px}
+  .item.now{border-color:var(--now);box-shadow:0 0 0 1px var(--now) inset}
+  .item.done .title{text-decoration:line-through;color:var(--muted)}
+  .check{width:28px;height:28px;flex:none;border-radius:50%;border:2px solid #3a4150;background:none;color:#fff;font-size:15px;padding:0;display:grid;place-items:center}
+  .item.done .check{background:var(--done);border-color:var(--done)}
+  .body{flex:1;min-width:0;text-align:left;background:none;border:0;color:inherit;padding:0;font:inherit}
+  .time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .title{font-size:16px;margin-top:2px;overflow-wrap:anywhere}
+  .badge{display:inline-block;margin-left:6px;padding:2px 6px;border-radius:6px;background:var(--now);color:#111;font-size:10px;font-weight:700;vertical-align:middle}
+  .empty{color:var(--muted);text-align:center;padding:48px 16px}
+  .bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%)}
+  .bar button,.btns button,.menu button{padding:13px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:15px;font-weight:600}
+  .bar button{flex:1}
+  .primary{background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important}
+  dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(92vw,420px);padding:20px}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  dialog h2{margin:0 0 4px;font-size:19px}
+  dialog label{display:block;font-size:13px;color:var(--muted);margin:14px 0 6px}
+  dialog input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px;font-family:inherit}
+  .row{display:flex;gap:10px}
+  .row>div{flex:1}
+  .btns{display:flex;gap:8px;margin-top:22px}
+  .btns button{flex:1}
+  .danger{color:var(--danger)!important}
+  .menu button{width:100%;margin-top:8px}
+  .hint{font-size:12px;color:var(--muted);margin-top:14px;line-height:1.4}
+  .sr{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="top">
+    <div>
+      <h1 id="dayTitle">Today</h1>
+      <div class="sub" id="dateSub"></div>
+    </div>
+    <button class="icon" id="menuBtn" aria-label="Menu">⋯</button>
+  </div>
+  <div class="days" id="days"></div>
+  <div class="progress"><div id="bar"></div></div>
+</header>
+
+<main id="list"></main>
+
+<div class="bar">
+  <button id="uncheckBtn">Uncheck all</button>
+  <button class="primary" id="addBtn">+ Add</button>
+</div>
+
+<!-- Add / edit dialog -->
+<dialog id="dlg">
+  <form id="f_form">
+    <h2 id="dlgTitle">New activity</h2>
+    <div class="row">
+      <div>
+        <label for="f_start">Start</label>
+        <input type="time" id="f_start" required>
+      </div>
+      <div>
+        <label for="f_end">End (optional)</label>
+        <input type="time" id="f_end">
+      </div>
+    </div>
+    <label for="f_title">Activity</label>
+    <input type="text" id="f_title" placeholder="e.g. Warm up" maxlength="80" required>
+    <div class="btns">
+      <button type="button" class="danger" id="delBtn" hidden>Delete</button>
+      <button type="button" id="cancelBtn">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Menu dialog -->
+<dialog id="menu">
+  <h2>Options</h2>
+  <div class="menu">
+    <button type="button" id="resetDayBtn" class="danger">Reset this day to default</button>
+    <button type="button" id="exportBtn">Export backup</button>
+    <button type="button" id="importBtn">Import backup</button>
+    <button type="button" id="closeMenuBtn">Close</button>
+  </div>
+  <p class="hint">Your schedule is saved on this device. Export a backup now and then so nothing is lost if Safari clears its data.</p>
+  <input type="file" id="importFile" accept="application/json" class="sr">
+</dialog>
+
+<script>
+const DAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const DAY_SHORT = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const KEY = "daily-schedule.v1";
+
+// Default routine (Saturday notes). Loaded for every day until you change it.
+// Format: [start, end or "", activity]  — times are 24-hour HH:MM
+const DEFAULT_ROUTINE = [
+  ["00:30","02:00","Coffee, Facebook"],
+  ["02:00","03:00","PC"],
+  ["03:00","05:00","Workout"],
+  ["05:00","06:00","Nap"],
+  ["06:00","09:30","PC"],
+  ["09:30","10:00","Shower"],
+  ["10:00","",     "Leave for golf"],
+  ["10:30","",     "Arrive at MVCC"],
+  ["10:30","11:20","Warm up"],
+  ["11:20","",     "Golf"],
+  ["15:20","",     "Finish golf"],
+  ["15:30","",     "Leave for home"],
+  ["16:00","",     "Home"],
+  ["16:00","19:30","PC and TV"],
+  ["19:30","",     "Bedtime"]
+];
+
+const $ = s => document.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const toMin = t => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const pad = n => String(n).padStart(2, "0");
+const fmt = t => {
+  if (!t) return "";
+  let [h, m] = t.split(":").map(Number);
+  const ap = h < 12 ? "AM" : "PM";
+  h = h % 12 || 12;
+  return `${h}:${pad(m)} ${ap}`;
+};
+const dateKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const sorted = arr => [...arr].sort((a, b) => toMin(a.start) - toMin(b.start));
+
+function makeDay() {
+  return DEFAULT_ROUTINE.map(([start, end, title]) => ({ id: uid(), start, end, title }));
+}
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.days && s.done) return s;
+  } catch (e) {}
+  const days = {};
+  for (let d = 0; d < 7; d++) days[d] = makeDay();
+  return { days, done: {} };
+}
+
+let state = load();
+let selDay = new Date().getDay();
+let editingId = null;
+
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+// Date that the selected weekday falls on in the current week (Sun–Sat)
+const viewDate = () => addDays(new Date(), selDay - new Date().getDay());
+
+function render() {
+  const now = new Date();
+  const todayDow = now.getDay();
+  const isToday = selDay === todayDow;
+  const vDate = viewDate();
+  const key = dateKey(vDate);
+  const doneSet = new Set(state.done[key] || []);
+  const items = sorted(state.days[selDay]);
+
+  // Which activity is happening right now (only when viewing today)
+  let nowId = null;
+  if (isToday) {
+    const m = now.getHours() * 60 + now.getMinutes();
+    items.forEach((it, i) => {
+      const s = toMin(it.start);
+      const e = it.end ? toMin(it.end) : (items[i + 1] ? toMin(items[i + 1].start) : 1440);
+      if (m >= s && m < e) nowId = it.id;
+    });
+  }
+
+  const doneCount = items.filter(it => doneSet.has(it.id)).length;
+  $("#dayTitle").textContent = DAY_NAMES[selDay] + (isToday ? " · Today" : "");
+  $("#dateSub").textContent = `${vDate.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" })} · ${doneCount}/${items.length} done`;
+  $("#bar").style.width = items.length ? (doneCount / items.length * 100) + "%" : "0";
+
+  $("#days").innerHTML = DAY_SHORT.map((d, i) =>
+    `<button data-day="${i}" class="${i === selDay ? "sel" : ""} ${i === todayDow ? "today" : ""}">${d}</button>`
+  ).join("");
+
+  if (!items.length) {
+    $("#list").innerHTML = `<div class="empty">Nothing scheduled for ${DAY_NAMES[selDay]}.<br>Tap <b>+ Add</b> to build your day.</div>`;
+    return;
+  }
+
+  $("#list").innerHTML = items.map(it => {
+    const done = doneSet.has(it.id);
+    const isNow = it.id === nowId;
+    const time = fmt(it.start) + (it.end ? ` – ${fmt(it.end)}` : "");
+    return `
+      <div class="item ${done ? "done" : ""} ${isNow ? "now" : ""}" data-id="${it.id}">
+        <button class="check" data-act="check" aria-label="Mark done">${done ? "✓" : ""}</button>
+        <button class="body" data-act="edit">
+          <div class="time">${time}${isNow ? '<span class="badge">NOW</span>' : ""}</div>
+          <div class="title">${esc(it.title)}</div>
+        </button>
+      </div>`;
+  }).join("");
+}
+
+// Tap a day tab
+$("#days").addEventListener("click", e => {
+  const b = e.target.closest("button[data-day]");
+  if (b) { selDay = +b.dataset.day; render(); }
+});
+
+// Check off / edit an activity
+$("#list").addEventListener("click", e => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const id = btn.closest(".item").dataset.id;
+  if (btn.dataset.act === "check") {
+    const key = dateKey(viewDate());
+    const set = new Set(state.done[key] || []);
+    set.has(id) ? set.delete(id) : set.add(id);
+    state.done[key] = [...set];
+    save();
+    render();
+  } else {
+    openEditor(id);
+  }
+});
+
+$("#uncheckBtn").onclick = () => {
+  delete state.done[dateKey(viewDate())];
+  save();
+  render();
+};
+
+// Add / edit
+function openEditor(id) {
+  editingId = id;
+  const it = id ? state.days[selDay].find(x => x.id === id) : null;
+  const n = new Date();
+  $("#dlgTitle").textContent = it ? "Edit activity" : "New activity";
+  $("#f_start").value = it ? it.start : `${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  $("#f_end").value = it ? it.end : "";
+  $("#f_title").value = it ? it.title : "";
+  $("#delBtn").hidden = !it;
+  $("#dlg").showModal();
+}
+
+$("#addBtn").onclick = () => openEditor(null);
+$("#cancelBtn").onclick = () => $("#dlg").close();
+
+$("#f_form").addEventListener("submit", e => {
+  e.preventDefault();
+  const start = $("#f_start").value;
+  const end = $("#f_end").value;
+  const title = $("#f_title").value.trim();
+  if (!start || !title) return;
+  if (end && toMin(end) <= toMin(start)) {
+    alert("The end time must be after the start time. Leave it blank if there is no end.");
+    return;
+  }
+  const day = state.days[selDay];
+  if (editingId) {
+    Object.assign(day.find(x => x.id === editingId), { start, end, title });
+  } else {
+    day.push({ id: uid(), start, end, title });
+  }
+  save();
+  $("#dlg").close();
+  render();
+});
+
+$("#delBtn").onclick = () => {
+  if (!confirm("Delete this activity?")) return;
+  state.days[selDay] = state.days[selDay].filter(x => x.id !== editingId);
+  save();
+  $("#dlg").close();
+  render();
+};
+
+// Menu
+$("#menuBtn").onclick = () => $("#menu").showModal();
+$("#closeMenuBtn").onclick = () => $("#menu").close();
+
+$("#resetDayBtn").onclick = () => {
+  if (!confirm(`Replace everything on ${DAY_NAMES[selDay]} with the default routine?`)) return;
+  state.days[selDay] = makeDay();
+  save();
+  $("#menu").close();
+  render();
+};
+
+$("#exportBtn").onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "schedule-backup.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+};
+
+$("#importBtn").onclick = () => $("#importFile").click();
+$("#importFile").onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  try {
+    const s = JSON.parse(await f.text());
+    if (!s.days || !s.done) throw new Error("bad");
+    state = s;
+    save();
+    $("#menu").close();
+    render();
+  } catch (err) {
+    alert("That file is not a valid schedule backup.");
+  }
+};
+
+// Keep "NOW" current and jump to today when the app is reopened
+setInterval(render, 30000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) { selDay = new Date().getDay(); render(); }
+});
+
+render();
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js");
+}
+</script>
+</body>
+</html>
